@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mathematics Workbook</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header id="topbar">
+    <button class="tool" id="btn-pages" title="All pages"><span aria-hidden="true">▦</span><em>Pages</em></button>
+    <select id="page-select" aria-label="Go to page"></select>
+    <span class="spacer"></span>
+    <button class="tool" id="btn-zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+    <button class="tool" id="btn-fit" title="Fit whole page / fit width"><span aria-hidden="true">⤢</span><em id="fit-label">Fit</em></button>
+    <button class="tool" id="btn-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+    <button class="tool" id="btn-spots" title="Show or hide the answer spots"><span aria-hidden="true">✎</span><em>Spots</em></button>
+    <button class="tool" id="btn-original" title="Show the page exactly as printed"><span aria-hidden="true">👁</span><em>Original</em></button>
+    <button class="tool" id="btn-reset" title="Start this page again"><span aria-hidden="true">↺</span><em>Redo page</em></button>
+    <button class="tool star" id="btn-scores" title="My scores"><span aria-hidden="true">⭐</span><em>Scores</em></button>
+    <button class="tool" id="btn-full" title="Full screen"><span aria-hidden="true">⛶</span><em>Full screen</em></button>
+  </header>
+
+  <main id="viewport">
+    <div id="sizer">
+      <div id="stage">
+        <img id="page-img" alt="" draggable="false">
+        <div id="overlay"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toolbar" hidden></div>
+  <div id="dock" hidden></div>
+
+  <nav id="bottombar">
+    <button class="nav" id="btn-prev">◀ <span>Previous Page</span></button>
+    <div id="page-status" aria-live="polite"></div>
+    <button class="nav" id="btn-next"><span>Next Page</span> ▶</button>
+  </nav>
+
+  <button id="btn-exit-immersive" hidden>✕ Exit full screen</button>
+  <div id="toast" role="status" hidden></div>
+  <div id="modal" hidden><div class="card" role="dialog" aria-modal="true"></div></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
