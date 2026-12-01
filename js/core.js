@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const WB = window.WORKBOOK;
-  const KEY = 'math-workbook-p1:v1';
+  const KEY = 'math-workbook-p1-full:v1';
 
   /* ---------- index every item and every markable question ---------- */
   const items = {};      // item id -> item (with .page)
@@ -18,10 +18,14 @@
     switch (it.type) {
       case 'choice': case 'num': case 'pick': case 'sentence':
         if (it.answer !== null) add(it.id); break;
-      case 'eq': add(it.id); break;
-      case 'color': add(it.id); break;
+      case 'eq': case 'color': case 'clock': add(it.id); break;
+      case 'tally': if (it.required > 0) add(it.id); break;
+      /* colour pairs: one question for each pair */
+      case 'pairs':
+        for (let i = 0; i < it.boxes.length / 2; i += 1) add(`${it.id}#${i}`, { index: i });
+        break;
       case 'multi': it.questions.forEach((s) => add(s.id, { a: s.a || null, q: s.q, sub: s })); break;
-      case 'match': it.answer.forEach((_, i) => add(`${it.id}#${i}`, { index: i })); break;
+      case 'match': it.answer.forEach((_, i) => add(`${it.id}#${i}`, Object.assign({ index: i }, it.a ? { q: `Question ${it.q} (pair ${i + 1})` } : {}))); break;
       case 'cross': if (it.required > 0) add(it.id); break;
       case 'story': if (it.a) add(it.id, { manual: true }); break;
       default: break;
@@ -54,8 +58,27 @@
     save();
   }
 
+  /* the box that completes box i in a "colour the pairs" item */
+  function partner(it, i) {
+    const half = it.boxes.length / 2;
+    return it.values.findIndex((v, j) => j >= half && v === it.sum - it.values[i]);
+  }
+  /* 'ok' | 'bad' | null for the colour used on one box */
+  function pairState(it, i) {
+    const v = val(it.id) || {};
+    if (!v[i]) return null;
+    const same = Object.keys(v).filter((k) => v[k] === v[i]).map(Number);
+    if (same.length < 2) return null;
+    return same.length === 2 && it.values[same[0]] + it.values[same[1]] === it.sum ? 'ok' : 'bad';
+  }
+
   /* ---------- marking: 'ok' | 'bad' | 'empty' ---------- */
   const normSentence = (s) => String(s || '').replace(/\s+/g, '').replace(/[−–—]/g, '-');
+  /* in a sentence that only adds, the numbers may come in any order */
+  const addKey = (s) => {
+    const m = /^(\d+(?:\+\d+)+)=(\d+)$/.exec(normSentence(s));
+    return m ? `${m[1].split('+').map(Number).sort((a, b) => a - b).join('+')}=${Number(m[2])}` : normSentence(s);
+  };
   const normNumber = (s) => (/^\d+$/.test(String(s)) ? String(Number(s)) : String(s));
 
   /* coloured cells in each column of a chart */
@@ -72,15 +95,26 @@
     }
     if (it.type === 'multi') { const v = val(qid); return v === undefined ? 'empty' : v === q.sub.answer ? 'ok' : 'bad'; }
     if (it.type === 'match') { const v = (val(it.id) || {})[q.index]; return v === undefined ? 'empty' : v === it.answer[q.index] ? 'ok' : 'bad'; }
+    if (it.type === 'pairs') {
+      const m = val(it.id) || {}; const i = q.index; const j = partner(it, i);
+      if (!m[i] || !m[j]) return 'empty';
+      return m[i] === m[j] && pairState(it, i) === 'ok' ? 'ok' : 'bad';
+    }
     const v = val(it.id);
     switch (it.type) {
       case 'choice': case 'pick': return v === undefined ? 'empty' : v === it.answer ? 'ok' : 'bad';
-      case 'num': return v === undefined ? 'empty' : normNumber(v) === it.answer ? 'ok' : 'bad';
-      case 'sentence': return v === undefined ? 'empty' : normSentence(v) === normSentence(it.answer) ? 'ok' : 'bad';
+      case 'num': {
+        if (v === undefined) return 'empty';
+        if (it.rule) { const n = Number(v); return n >= it.rule.min && n <= it.rule.max ? 'ok' : 'bad'; }
+        return normNumber(v) === it.answer ? 'ok' : 'bad';
+      }
+      case 'sentence': return v === undefined ? 'empty' : addKey(v) === addKey(it.answer) ? 'ok' : 'bad';
       case 'eq': {
         const e = v || [];
-        if (it.answer.some((_, i) => e[i] === undefined || e[i] === null || e[i] === '')) return 'empty';
+        if (it.boxes.some((_, i) => e[i] === undefined || e[i] === null || e[i] === '')) return 'empty';
+        if (it.check) return it.check(e.map(Number)) ? 'ok' : 'bad';
         const g = e.map(normNumber); const a = it.answer;
+        if (it.anyOrder) return g.slice().sort().join() === a.slice().sort().join() ? 'ok' : 'bad';
         const same = a.every((x, i) => g[i] === x);
         const swapped = it.commutative && g[0] === a[1] && g[1] === a[0] && g[2] === a[2];
         return same || swapped ? 'ok' : 'bad';
@@ -88,6 +122,20 @@
       case 'cross': {
         const n = (v || []).length;
         return n === 0 ? 'empty' : n === it.required ? 'ok' : 'bad';
+      }
+      case 'tally': {
+        const n = Object.keys(v || {}).length;
+        return n === 0 ? 'empty' : n === it.required ? 'ok' : 'bad';
+      }
+      case 'clock': {
+        /* hands are stored as angles in degrees, clockwise from 12 */
+        const hands = v || {};
+        if (hands.m === undefined || (!it.fixed && hands.h === undefined)) return 'empty';
+        const [hour, min] = it.answer;
+        if (hands.m !== (min * 6) % 360) return 'bad';
+        if (it.fixed) return 'ok';
+        const base = (hour * 30) % 360;
+        return hands.h === base || (min === 30 && hands.h === (base + 15) % 360) ? 'ok' : 'bad';
       }
       case 'color': {
         const c = columnCounts(it);
@@ -161,11 +209,19 @@
     const touched = new Set();
     p.items.forEach((it) => {
       delete state.answers[it.id];
+      delete state.answers[`${it.id}:draw`];
       if (it.type === 'multi') it.questions.forEach((s) => delete state.answers[s.id]);
       if (it.a) touched.add(it.a);
       if (it.type === 'multi') it.questions.forEach((s) => s.a && touched.add(s.a));
     });
     touched.forEach((a) => { const s = state.subs[a]; if (s) state.subs[a] = { attempts: s.attempts, best: s.best }; });
+    save();
+  }
+  /* forget the counting marks on a page, so the next count starts at 1 */
+  const COUNTING = ['count', 'tap', 'grid'];
+  const hasCounted = (pageNo) => WB.pages[pageNo - 1].items.some((it) => COUNTING.includes(it.type) && state.answers[it.id]);
+  function clearCount(pageNo) {
+    WB.pages[pageNo - 1].items.forEach((it) => { if (COUNTING.includes(it.type)) delete state.answers[it.id]; });
     save();
   }
   function resetAll() { const settings = state.settings; state = blank(); state.settings = settings; flush(); }
@@ -174,7 +230,7 @@
     WB, items, questions, models,
     get state() { return state; },
     get storageOK() { return storageOK; },
-    val, set, save, mark, columnCounts, normSentence,
+    val, set, save, mark, columnCounts, normSentence, pairState, COUNTING, hasCounted, clearCount,
     isSubmitted, modelScore, submit, retry, teacherMark, practiceScore, resetPage, resetAll,
   };
 })();

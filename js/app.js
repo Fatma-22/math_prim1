@@ -11,7 +11,9 @@
   const pad2 = (n) => String(n).padStart(2, '0');
 
   let current = 1, scale = 1, toastTimer = null, modalClose = null;
-  const freshUI = () => ({ active: null, draft: null, spec: null, multi: {}, pending: null, checked: {}, color: 'red', pen: { mode: 'circle', color: '#1668c7' }, stamp: null });
+  const freshUI = () => ({ active: null, draft: null, spec: null, multi: {}, pending: null, checked: {}, color: 'red', pen: { mode: 'circle', color: '#1668c7' }, stamp: null, paintMode: 'paint' });
+  const page = () => WB.pages[current - 1];
+  const bookLabel = (p) => (p.bookPage ? `Book page ${p.bookPage}` : 'Cover');
   let ui = freshUI();
 
   /* ---------- small DOM helper for app chrome ---------- */
@@ -39,7 +41,7 @@
     root: overlay,
     get ui() { return ui; },
     toast,
-    point(e) { const b = stage.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * WB.width, (e.clientY - b.top) / b.height * WB.height]; },
+    point(e) { const b = stage.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * page().w, (e.clientY - b.top) / b.height * page().h]; },
     changed(feedbackId) {
       render();
       if (!feedbackId) return;
@@ -57,6 +59,7 @@
   function render() {
     I.renderPage(WB.pages[current - 1], ctx);
     if (DEBUG) debugBoxes();
+    updateClear();
     updateStatus();
   }
 
@@ -66,7 +69,7 @@
     const st = $('page-status');
     st.textContent = `Page ${current} of ${WB.pages.length}`;
     const mods = Object.values(C.models).filter((m) => m.buttons.some((b) => b.page === current));
-    let sub = `Book page ${p.bookPage}`;
+    let sub = bookLabel(p);
     if (s.total) sub += ` · ⭐ ${s.right}/${s.total}`;
     else if (mods.length) sub += ` · ${mods.filter((m) => C.isSubmitted(m.id)).length}/${mods.length} submitted`;
     st.appendChild(h('small', null, sub));
@@ -79,8 +82,8 @@
     ui = Object.assign(freshUI(), keep);
     current = n; C.state.page = n; C.save();
     overlay.textContent = '';
-    img.src = `pages/page-${pad2(n)}.png`;
-    img.alt = `Workbook page ${WB.pages[n - 1].bookPage}: ${WB.pages[n - 1].title}`;
+    img.src = `pages/page-${pad2(n)}.jpg`;
+    img.alt = `${bookLabel(WB.pages[n - 1])}: ${WB.pages[n - 1].title}`;
     $('page-select').value = n;
     $('btn-prev').disabled = n === 1;
     $('btn-next').disabled = n === WB.pages.length;
@@ -88,7 +91,7 @@
     render();
     fit();
     if (!keepScroll) viewport.scrollTo(0, 0);
-    if (n < WB.pages.length) new Image().src = `pages/page-${pad2(n + 1)}.png`;
+    if (n < WB.pages.length) new Image().src = `pages/page-${pad2(n + 1)}.jpg`;
   }
 
   /* ---------- zoom: 'auto' | 'page' | 'width' | number ---------- */
@@ -96,12 +99,14 @@
     const pad = window.innerWidth <= 700 ? 8 : 16;
     const aw = viewport.clientWidth - pad, ah = viewport.clientHeight - pad;
     const mode = C.state.settings.zoom || 'auto';
-    const wide = aw / WB.width, whole = Math.min(wide, ah / WB.height);
-    scale = mode === 'width' ? wide : mode === 'page' ? whole : typeof mode === 'number' ? mode : Math.min(wide, 900 / WB.width);
+    const { w, h: ph } = page();
+    stage.style.width = `${w}px`; stage.style.height = `${ph}px`;
+    const wide = aw / w, whole = Math.min(wide, ah / ph);
+    scale = mode === 'width' ? wide : mode === 'page' ? whole : typeof mode === 'number' ? mode : Math.min(wide, 900 / w);
     scale = Math.max(0.15, Math.min(3, scale));
     stage.style.transform = `scale(${scale})`;
-    sizer.style.width = Math.floor(WB.width * scale) + 'px';
-    sizer.style.height = Math.floor(WB.height * scale) + 'px';
+    sizer.style.width = Math.floor(w * scale) + 'px';
+    sizer.style.height = Math.floor(ph * scale) + 'px';
     $('fit-label').textContent = mode === 'page' ? 'Wide' : 'Whole page';
   }
   function zoom(factor) { C.state.settings.zoom = Math.max(0.15, Math.min(3, scale * factor)); C.save(); fit(); }
@@ -128,6 +133,7 @@
     const s = ui.spec;
     dock.textContent = '';
     dock.hidden = false;
+    dock.className = s.layout || '';
     if (s.kind === 'pick') {
       dock.append(h('div', { class: 'label' }, 'Choose your answer'));
       s.options.forEach((o) => dock.append(h('button', { class: 'word' + (ui.draft === o ? ' on' : ''), onclick: () => { ui.draft = o; ui.touched = true; commitPad(); } }, o)));
@@ -145,7 +151,7 @@
   }
   function type(k) {
     const s = ui.spec; if (!s) return;
-    const max = s.kind === 'sentence' ? 9 : s.maxLength || 2;
+    const max = s.kind === 'sentence' ? 12 : s.maxLength || 2;
     let d = ui.touched ? ui.draft : '';
     if (k === 'back') d = ui.draft.slice(0, -1);
     else if (k === '10' && s.kind !== 'sentence') d = '10';
@@ -174,21 +180,34 @@
   }
 
   /* ---------- tools shown only on pages that need them ---------- */
+  function updateClear() {
+    const b = toolbar.querySelector('#btn-clear-count');
+    if (b) b.disabled = !C.hasCounted(current);
+  }
   function buildToolbar() {
     const items = WB.pages[current - 1].items;
     const has = (t) => items.some((i) => i.type === t);
+    const paints = items.some((i) => i.paint);
     toolbar.textContent = '';
     const press = (btn, on) => { btn.setAttribute('aria-pressed', on); return btn; };
     const rebuild = () => buildToolbar();
-    if (has('color')) {
+    if (items.some((i) => C.COUNTING.includes(i.type))) {
+      toolbar.append(h('button', { class: 'text clear', id: 'btn-clear-count', title: 'Erase the counting numbers and start again from 1', onclick: () => {
+        closePad(true); C.clearCount(current); render(); toast('Count cleared. Start again from 1.');
+      } }, '🔄 Clear count · مسح العد'));
+    }
+    if (paints) {
+      [['paint', '🖌 Colour'], ['count', '👆 Count']].forEach(([m, label]) => toolbar.append(press(h('button', { class: 'text', 'data-paint': m, onclick: () => { ui.paintMode = m; rebuild(); render(); } }, label), ui.paintMode === m)));
+    }
+    if (has('color') || has('tally') || has('pairs') || paints) {
       toolbar.append(h('span', null, 'Colour:'));
       I.COLORS.forEach(([name, hex]) => {
         const b = h('button', { 'aria-label': name, title: name, 'data-color': name, onclick: () => { ui.color = name; rebuild(); } });
         b.style.background = hex; toolbar.append(press(b, ui.color === name));
       });
-      toolbar.append(press(h('button', { class: 'text', onclick: () => { ui.color = 'erase'; rebuild(); } }, 'Eraser'), ui.color === 'erase'));
+      toolbar.append(press(h('button', { class: 'text', 'data-color': 'erase', onclick: () => { ui.color = 'erase'; rebuild(); } }, 'Eraser'), ui.color === 'erase'));
     }
-    if (has('draw')) {
+    if (items.some((i) => i.type === 'draw' && !i.paint)) {
       toolbar.append(h('span', null, 'Draw:'));
       [['circle', '◯ Circle'], ['pen', '✏️ Pencil'], ['erase', 'Eraser']].forEach(([m, label]) =>
         toolbar.append(press(h('button', { class: 'text', 'data-mode': m, onclick: () => { ui.pen = Object.assign({}, ui.pen, { mode: m }); rebuild(); } }, label), ui.pen.mode === m)));
@@ -204,6 +223,7 @@
       two.icons.forEach((ic) => toolbar.append(press(h('button', { onclick: () => { ui.stamp = ic; rebuild(); } }, ic), ui.stamp === ic)));
     }
     toolbar.hidden = !toolbar.children.length;
+    updateClear();
   }
 
   /* ---------- modal ---------- */
@@ -335,7 +355,7 @@
       const s = C.practiceScore(p.n);
       return h('button', { class: p.n === current ? 'now' : '', title: p.title, onclick: () => { hideModal(); go(p.n); } },
         h('img', { src: `thumbs/page-${pad2(p.n)}.jpg`, alt: '', loading: 'lazy' }),
-        `${p.n} (p.${p.bookPage})${s.total ? ` · ${s.right}/${s.total}` : ''}`);
+        `${p.n} (${p.bookPage ? `p.${p.bookPage}` : 'cover'})${s.total ? ` · ${s.right}/${s.total}` : ''}`);
     }));
     showModal([h('h2', null, 'All pages'), grid, actions(button('Close', hideModal, 'primary'))]);
   }
@@ -353,6 +373,9 @@
       if (it.options && Array.isArray(it.options[0])) it.options.forEach((r, i) => box(r, `${it.id}:${i}`));
       if (it.objects) it.objects.forEach((r, i) => box(r, i));
       if (it.points) it.points.forEach((p, i) => box([p[0] - 3, p[1] - 3, 6, 6], i));
+      if (it.zones) it.zones.forEach((r, i) => box(r, `${it.id}:${i}`));
+      if (it.c) box([it.c[0] - it.rx, it.c[1] - it.ry, it.rx * 2, it.ry * 2], it.id);
+      if (it.left) [...it.left, ...it.right].forEach((p) => box([p[0] - 3, p[1] - 3, 6, 6], ''));
     });
   }
   if (DEBUG) stage.addEventListener('click', (e) => console.log('page point', ctx.point(e).map(Math.round)), true);
@@ -378,8 +401,9 @@
   const select = $('page-select');
   let chapter = null, group = null;
   WB.pages.forEach((p) => {
-    if (p.chapter !== chapter) { chapter = p.chapter; group = h('optgroup', { label: `Chapter ${chapter}` }); select.append(group); }
-    group.append(h('option', { value: p.n }, `${p.n}. ${p.title} (p.${p.bookPage})`));
+    const names = { Start: 'Start of the book', General: 'General exercises', End: 'End of the book' };
+    if (p.chapter !== chapter) { chapter = p.chapter; group = h('optgroup', { label: names[chapter] || `Chapter ${chapter}` }); select.append(group); }
+    group.append(h('option', { value: p.n }, `${p.n}. ${p.title}${p.bookPage ? ` (p.${p.bookPage})` : ''}`));
   });
   select.onchange = () => go(Number(select.value));
   $('btn-prev').onclick = () => go(current - 1);

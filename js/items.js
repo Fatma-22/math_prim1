@@ -40,6 +40,11 @@
     const t = text != null ? text : status === 'ok' ? '✓' : '✗';
     el('div', `badge ${status || ''} ${extra || ''}`, [Math.min(x, 1117), y], ctx.root, { text: t });
   }
+  /* narrow boxes get a small badge outside the corner, so the digits stay readable */
+  function boxBadge(ctx, r, status, x, y) {
+    if (r[2] < 44) badge(ctx, r[0] + r[2] + 1, r[1] - 1, status, null, 'mini');
+    else badge(ctx, x, y, status);
+  }
   function keytag(ctx, x, y, text, cls) { el('div', 'keytag ' + (cls || ''), [x, y], ctx.root, { text }); }
   /* correct answer beside a box; boxes in the left margin get it underneath */
   function fieldKey(ctx, r, text) {
@@ -86,7 +91,7 @@
       disabled: locked(it.a), label: 'Answer box', qid: C.questions[it.id] ? it.id : null,
       commit: (v) => C.set(it.id, v),
     });
-    if (st) badge(ctx, it.r[0] + it.r[2] - 4, it.r[1] + 3, st);
+    if (st) boxBadge(ctx, it.r, st, it.r[0] + it.r[2] - 4, it.r[1] + 3);
     if (showKey(it.a) && st === 'bad') fieldKey(ctx, it.r, it.answer);
   };
 
@@ -114,11 +119,12 @@
       });
     });
     const last = it.boxes[it.boxes.length - 1];
-    if (st) badge(ctx, last[0] + last[2] + 18, last[1] + last[3] / 2, st);
+    /* corner badge so that printed words after the box stay readable */
+    if (st) boxBadge(ctx, last, st, last[0] + last[2] - 2, last[1] - 1);
     if (showKey(it.a) && st === 'bad') {
       const [x, y, z] = it.answer.map(Number);
-      const op = x - y === z ? '−' : '+';
-      keytag(ctx, last[0] + last[2] + 36, last[1] + last[3] / 2, `${x} ${op} ${y} = ${z}`, 'side');
+      const text = it.hint || (it.answer.length === 3 ? `${x} ${x - y === z ? '−' : '+'} ${y} = ${z}` : it.answer.join(' and '));
+      keytag(ctx, last[0] + last[2] + 36, last[1] + last[3] / 2, text, 'side');
     }
   };
 
@@ -126,7 +132,8 @@
     const v = C.val(it.id);
     const st = status(it.id);
     it.options.forEach((r, i) => {
-      const b = el('button', 'hot choice' + (v === i ? ' sel' : ''), r, ctx.root, { 'aria-label': `Choice ${i + 1}`, 'aria-pressed': v === i, 'data-id': it.id });
+      const how = it.fill ? ` paint${v === i ? ` ${st || ''}` : ''}` : '';
+      const b = el('button', 'hot choice' + how + (v === i ? ' sel' : ''), r, ctx.root, { 'aria-label': `Choice ${i + 1}`, 'aria-pressed': v === i, 'data-id': it.id });
       b.disabled = locked(it.a);
       b.onclick = () => {
         C.set(it.id, v === i ? null : i);
@@ -135,7 +142,7 @@
     });
     if (v !== undefined) {
       const r = it.options[v];
-      ring(ctx, r, st);
+      if (!it.fill) ring(ctx, r, st);
       if (st) badge(ctx, r[0] + r[2] + 4, r[1], st);
     }
     if (showKey(it.a) && st === 'bad') ring(ctx, it.options[it.answer], 'key', 3);
@@ -224,6 +231,7 @@
       const p = ctx.ui.pending;
       const active = p && p.id === it.id && p.side === side && p.i === i;
       const targets = [el('button', 'dot' + (active ? ' active' : ''), [pt[0], pt[1]], ctx.root, { 'aria-label': `${side} dot ${i + 1}` })];
+      if (it.dot) Object.assign(targets[0].style, { width: `${it.dot}px`, height: `${it.dot}px`, margin: `${-it.dot / 2}px 0 0 ${-it.dot / 2}px` });
       const z = (it[side + 'Zones'] || [])[i];
       if (z) {
         const zone = el('button', 'zone' + (active ? ' active' : ''), z, null, { 'aria-label': `${side} group ${i + 1}`, tabindex: '-1' });
@@ -274,6 +282,157 @@
         ctx.changed();
       };
     });
+  };
+
+  /* ---------- tap anywhere on a picture to number things (not marked) ---------- */
+  R.tap = (ctx, it) => {
+    const v = C.val(it.id) || [];
+    const size = it.size || 28;
+    const save = (list) => { C.set(it.id, list.length ? list : null); ctx.changed(); };
+    it.zones.forEach((r, z) => {
+      const b = el('button', 'tapzone', r, ctx.root, { 'aria-label': `Count in picture ${z + 1}`, 'data-id': it.id, tabindex: '-1' });
+      b.onclick = (e) => {
+        if (e.detail === 0) return;
+        const p = ctx.point(e).map(Math.round);
+        const near = v.findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < size * 0.6);
+        save(near >= 0 ? v.filter((_, j) => j !== near) : v.concat([p]));
+      };
+    });
+    v.forEach((q, i) => {
+      const m = el('button', 'tapmark', [q[0], q[1]], ctx.root, { text: i + 1, 'aria-label': `Remove count ${i + 1}` });
+      Object.assign(m.style, { width: `${size}px`, height: `${size}px`, margin: `${-size / 2}px 0 0 ${-size / 2}px`, fontSize: `${Math.round(size * 0.6)}px` });
+      m.onclick = () => save(v.filter((_, j) => j !== i));
+    });
+  };
+
+  const hexOf = (name) => (COLORS.find((c) => c[0] === name) || COLORS[0])[1];
+  /* tap to colour, tap again (or use the eraser) to clear */
+  function toggleColour(ctx, it, i) {
+    const m = Object.assign({}, C.val(it.id));
+    const chosen = ctx.ui.color;
+    const added = !(chosen === 'erase' || m[i] === chosen);
+    if (added) m[i] = chosen; else delete m[i];
+    C.set(it.id, Object.keys(m).length ? m : null);
+    return added;
+  }
+
+  /* ---------- colour the printed circles ---------- */
+  R.tally = (ctx, it) => {
+    const v = C.val(it.id) || {};
+    const s = it.size, n = Object.keys(v).length;
+    it.points.forEach((p, i) => {
+      const b = el('button', 'tally' + (v[i] ? ' on' : ''), [p[0] - s / 2, p[1] - s / 2, s, s], ctx.root, { 'aria-label': `Colour circle ${i + 1}`, 'aria-pressed': !!v[i], 'data-id': it.id, 'data-i': i });
+      if (v[i]) b.style.background = hexOf(v[i]);
+      b.disabled = locked(it.a);
+      b.onclick = () => {
+        const added = toggleColour(ctx, it, i);
+        ctx.changed(added && C.mark(it.id) === 'ok' ? it.id : null);
+      };
+    });
+    let st = null;
+    if (it.a) st = status(it.id);
+    // practice: say nothing while there are too few
+    else if (n === it.required) st = 'ok'; else if (n > it.required) st = 'bad';
+    const x = Math.max(...it.points.map((p) => p[0])), y = Math.min(...it.points.map((p) => p[1]));
+    if (st) badge(ctx, x + s / 2 + 12, y - 6, st);
+    if (showKey(it.a) && st === 'bad') {
+      const low = Math.max(...it.points.map((p) => p[1]));
+      keytag(ctx, (x + Math.min(...it.points.map((p) => p[0]))) / 2, low + s / 2 + 2, `Colour ${it.required} circles`);
+    }
+  };
+
+  /* ---------- colour each pair that makes a number with one colour ---------- */
+  R.pairs = (ctx, it) => {
+    const v = C.val(it.id) || {};
+    it.boxes.forEach((r, i) => {
+      const b = el('button', 'paircard' + (v[i] ? ' on' : ''), r, ctx.root, { 'aria-label': `Colour card ${it.values[i]}`, 'aria-pressed': !!v[i], 'data-id': it.id, 'data-i': i });
+      if (v[i]) b.style.background = hexOf(v[i]);
+      b.onclick = () => {
+        toggleColour(ctx, it, i);
+        const done = C.pairState(it, i);
+        ctx.changed();
+        if (done === 'ok') ctx.toast('🌟 Well done!', 'good');
+        else if (done === 'bad') ctx.toast(`These do not make ${it.sum}. Try again!`, 'try');
+      };
+      const st = C.pairState(it, i);
+      if (st) badge(ctx, r[0] + r[2] - 4, r[1] + 4, st);
+    });
+  };
+
+  /* ---------- clock hands ---------- */
+  R.clock = (ctx, it) => {
+    const [cx, cy] = it.c, { rx, ry } = it;
+    const pad = 14;
+    const box = [cx - rx - pad, cy - ry - pad, (rx + pad) * 2, (ry + pad) * 2];
+    const lock = locked(it.a);
+    const st = status(it.id);
+    let hands = Object.assign({}, C.val(it.id));
+    const s = svg('svg', { class: `el clock ${st || ''}`, viewBox: box.join(' '), role: 'application', 'aria-label': 'Clock: drag to draw the hands', 'data-id': it.id });
+    Object.assign(s.style, { left: `${box[0]}px`, top: `${box[1]}px`, width: `${box[2]}px`, height: `${box[3]}px` });
+    ctx.root.appendChild(s);
+    svg('ellipse', { class: 'face', cx, cy, rx: rx + 6, ry: ry + 6 }, s);
+    const layer = svg('g', {}, s);
+    const LEN = { h: 0.46, m: 0.72 };
+    const tip = (k, deg) => [cx + rx * LEN[k] * Math.sin(deg * Math.PI / 180), cy - ry * LEN[k] * Math.cos(deg * Math.PI / 180)];
+    const hand = (k, deg, cls) => {
+      const t = tip(k, deg);
+      svg('line', { x1: cx, y1: cy, x2: t[0], y2: t[1], class: `${cls || ''} ${k}` }, layer);
+      if (!cls) svg('circle', { cx: t[0], cy: t[1], r: k === 'h' ? 5 : 4, class: `knob ${k}` }, layer);
+    };
+    const key = () => {
+      const [hour, min] = it.answer;
+      if (!it.fixed) hand('h', (hour % 12) * 30 + min / 2, 'key');
+      hand('m', min * 6, 'key');
+    };
+    const redraw = () => {
+      layer.textContent = '';
+      if (showKey(it.a) && st === 'bad') key();
+      if (hands.h !== undefined) hand('h', hands.h);
+      if (hands.m !== undefined) hand('m', hands.m);
+      if (hands.h !== undefined || hands.m !== undefined) svg('circle', { cx, cy, r: 4.5, class: 'pin' }, layer);
+    };
+    redraw();
+    if (st) badge(ctx, cx + rx, cy - ry, st);
+    if (lock) { s.classList.add('locked'); return; }
+    const polar = (e) => {
+      const p = ctx.point(e), dx = (p[0] - cx) / rx, dy = (p[1] - cy) / ry;
+      return { p, far: Math.hypot(dx, dy), deg: (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360 };
+    };
+    /* the long hand snaps to the numbers; the short one to a number or half way */
+    const snap = (k, deg) => {
+      if (k === 'm') return (Math.round(deg / 30) * 30) % 360;
+      const near = Math.round(deg / 30) * 30;
+      return (Math.abs(deg - near) <= 9 ? near : Math.floor(deg / 30) * 30 + 15) % 360;
+    };
+    const which = (a) => {
+      if (it.fixed) return 'm';
+      /* a missing hand is always drawn first: near 6 the two hands overlap */
+      if (hands.h === undefined) return 'h';
+      if (hands.m === undefined) return 'm';
+      const touching = ['m', 'h'].find((k) => Math.hypot(...tip(k, hands[k]).map((q, i) => q - a.p[i])) < 14);
+      if (touching) return touching;
+      return a.far > 0.6 ? 'm' : 'h';
+    };
+    s.onpointerdown = (e) => {
+      e.preventDefault();
+      s.setPointerCapture(e.pointerId);
+      const first = which(polar(e));
+      const move = (ev) => { hands[first] = snap(first, polar(ev).deg); redraw(); };
+      move(e);
+      s.onpointermove = move;
+      s.onpointercancel = () => { s.onpointermove = null; hands = Object.assign({}, C.val(it.id)); redraw(); };
+      s.onpointerup = () => {
+        s.onpointermove = s.onpointerup = s.onpointercancel = null;
+        C.set(it.id, hands);
+        const waiting = !it.fixed && hands.m === undefined;
+        ctx.changed(C.mark(it.id) === 'empty' ? null : it.id);
+        if (waiting) ctx.toast('Now draw the long hand (red).');
+      };
+    };
+    if (hands.h !== undefined || hands.m !== undefined) {
+      const x = el('button', 'clockclear', [cx - rx - pad - 4, cy - ry - pad - 4, 28, 28], ctx.root, { text: '↺', 'aria-label': 'Erase the hands', title: 'Erase the hands' });
+      x.onclick = () => { C.set(it.id, null); ctx.changed(); };
+    }
   };
 
   /* ---------- cross out (×) ---------- */
@@ -364,14 +523,17 @@
   /* ---------- drawing ---------- */
   function paint(g, strokes) {
     g.clearRect(0, 0, g.canvas.width, g.canvas.height);   // larger than needed, which is fine
+    const WIDTH = { o: 3, p: 3.5, b: 24, e: 30 };
     strokes.forEach((s) => {
-      g.strokeStyle = s.c; g.lineWidth = s.t === 'o' ? 3 : 3.5; g.lineCap = g.lineJoin = 'round';
+      g.globalCompositeOperation = s.t === 'e' ? 'destination-out' : 'source-over';
+      g.strokeStyle = s.c || '#000'; g.lineWidth = WIDTH[s.t]; g.lineCap = g.lineJoin = 'round';
       g.beginPath();
       if (s.t === 'o') g.arc(s.x, s.y, 13, 0, Math.PI * 2);
       else s.p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
       if (s.t !== 'o' && s.p.length === 1) g.lineTo(s.p[0][0] + 0.1, s.p[0][1]);
       g.stroke();
     });
+    g.globalCompositeOperation = 'source-over';
   }
   /* Turns a <canvas> into a drawing surface bound to a stored list of strokes. */
   function surface(canvas, w, h, key, getTool) {
@@ -393,7 +555,10 @@
       let list = strokes().slice(), cur = null;
       if (tool.mode === 'circle') list.push({ t: 'o', c: tool.color, x: p[0], y: p[1] });
       else if (tool.mode === 'erase') list = list.filter((s) => !near(s, p));
-      else { cur = { t: 'p', c: tool.color, p: [p] }; list.push(cur); }
+      else {
+        cur = tool.mode === 'rub' ? { t: 'e', p: [p] } : { t: tool.mode === 'brush' ? 'b' : 'p', c: tool.color, p: [p] };
+        list.push(cur);
+      }
       redraw(list);
       canvas.onpointermove = (m) => {
         const q = at(m);
@@ -410,8 +575,12 @@
 
   R.draw = (ctx, it) => {
     const [, , w, h] = it.r;
-    const c = el('canvas', 'draw', it.r, ctx.root, { 'aria-label': 'Drawing area', 'data-id': it.id });
-    surface(c, w, h, it.id, () => ctx.ui.pen);
+    const c = el('canvas', 'draw' + (it.paint ? ' paint' : ''), it.r, ctx.root, { 'aria-label': it.paint ? 'Colouring picture' : 'Drawing area', 'data-id': it.id });
+    // a colouring picture can also be counted: the toolbar switches between the two
+    if (it.paint && ctx.ui.paintMode === 'count') c.classList.add('off');
+    surface(c, w, h, it.id, it.paint
+      ? () => (ctx.ui.color === 'erase' ? { mode: 'rub' } : { mode: 'brush', color: hexOf(ctx.ui.color) })
+      : () => ctx.ui.pen);
   };
 
   R.story = (ctx, it) => {
@@ -451,6 +620,7 @@
       const owner = page.items.slice(i + 1).find((x) => x.a);
       return !!(owner && locked(owner.a));
     };
+    ctx.root.classList.toggle('painting', page.items.some((i) => i.paint) && ctx.ui.paintMode !== 'count');
     page.items.forEach((it) => R[it.type](ctx, it));
     ctx.after.forEach((f) => f());
     C.WB.assessments.forEach((m) => {

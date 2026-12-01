@@ -54,6 +54,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--orange);outlin
   font:900 14px/1 system-ui;color:#fff;background:var(--blue);pointer-events:none;border:2px solid #fff;
   box-shadow:0 1px 4px #0004;z-index:3;animation:pop .25s ease-out}
 .badge.ok{background:var(--green)} .badge.bad{background:var(--red)}
+.badge.mini{width:17px;height:17px;margin:-9px 0 0 -9px;font-size:10px}
 .badge.qn{width:25px;height:25px;margin:-12px 0 0 -12px;font-size:14px}
 .keytag.side{transform:translate(0,-50%)}
 @keyframes pop{from{transform:scale(.3)}to{transform:scale(1)}}
@@ -115,6 +116,36 @@ canvas.draw{position:absolute;touch-action:none;cursor:crosshair;border-radius:6
 .stampmark{position:absolute;border:0;background:#ffffffcc;border-radius:50%;width:48px;height:48px;margin:-24px 0 0 -24px;font-size:24px;line-height:1;z-index:2}
 .stampmark b{position:absolute;right:-4px;bottom:-4px;font:800 13px/20px system-ui;min-width:20px;border-radius:10px;background:var(--blue);color:#fff}
 
+.tapzone{border:0;background:transparent;border-radius:10px;cursor:pointer}
+.spots .tapzone{box-shadow:inset 0 0 0 1.5px #f0702c2e}
+.tapzone:hover{background:#ffd54a1f}
+.tapmark{position:absolute;border:2px solid #fff;border-radius:50%;background:var(--orange);color:#fff;font-family:system-ui;font-weight:900;
+  line-height:1;display:grid;place-items:center;box-shadow:0 1px 4px #0005;z-index:2;animation:pop .2s}
+.tally,.paircard{border:0;background:transparent;mix-blend-mode:multiply}
+.tally{border-radius:50%}
+.paircard{border-radius:6px}
+.spots .tally:not(.on),.spots .paircard:not(.on){box-shadow:inset 0 0 0 2px #1668c730}
+.tally:hover:not(.on):not(:disabled),.paircard:hover:not(.on){background:#ffe98a80}
+.choice.paint.sel{background:#42a5f566;mix-blend-mode:multiply;border-radius:6px}
+.choice.paint.sel.ok{background:#66bb6a80;box-shadow:inset 0 0 0 3px var(--green)}
+.choice.paint.sel.bad{background:#ef9a9a80;box-shadow:inset 0 0 0 3px var(--red)}
+canvas.draw.paint{mix-blend-mode:multiply;cursor:crosshair}
+canvas.draw.paint.off{pointer-events:none}
+.painting .tapmark{pointer-events:none}
+svg.clock{position:absolute;touch-action:none;cursor:pointer;overflow:visible}
+svg.clock.locked{cursor:default}
+.clock .face{fill:transparent;stroke:none}
+.spots .clock:not(.locked) .face{stroke:#e8a317aa;stroke-width:2.5;stroke-dasharray:6 6}
+.clock.ok .face{stroke:var(--green)!important;stroke-width:4!important;stroke-dasharray:none!important}
+.clock.bad .face{stroke:var(--red)!important;stroke-width:4!important;stroke-dasharray:none!important}
+.clock line{stroke-linecap:round;pointer-events:none}
+.clock line.h{stroke:var(--blue);stroke-width:7}
+.clock line.m{stroke:var(--red);stroke-width:4.5}
+.clock line.key{stroke:var(--green);stroke-dasharray:6 6}
+.clock .knob{fill:#fff;stroke-width:3} .clock .knob.h{stroke:var(--blue)} .clock .knob.m{stroke:var(--red)}
+.clock .pin{fill:var(--ink)}
+.clockclear{border:2px solid #fff;border-radius:50%;background:var(--ink);color:#fff;font:900 16px/1 system-ui;z-index:3}
+
 .debug{position:absolute;border:1px solid #e0007a;pointer-events:none;font:10px/1 monospace;color:#e0007a;z-index:30}
 
 /* ---------- answer pad, drawing tools, popups ---------- */
@@ -133,6 +164,10 @@ canvas.draw{position:absolute;touch-action:none;cursor:crosshair;border-radius:6
 #toolbar button{width:38px;height:38px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px #9fb2cc;font-size:18px;background:#fff;padding:0}
 #toolbar button[aria-pressed="true"]{box-shadow:0 0 0 4px var(--ink)}
 #toolbar button.text{width:auto;border-radius:19px;padding:0 13px;font-size:14px;font-weight:800}
+#toolbar button.clear{background:var(--orange);color:#fff;box-shadow:0 0 0 1.5px #c2531a;height:40px;border-radius:20px;font-size:15px}
+#toolbar button.clear:disabled{opacity:.45;cursor:default}
+#dock.times button.word{flex:0 0 calc(100% / 6 - 8px);min-width:0;height:40px;font-size:15px;padding:0 2px}
+#dock.times{max-height:45vh;overflow:auto}
 
 #modal{position:fixed;inset:0;background:#10203c99;display:grid;place-items:center;padding:12px;z-index:50}
 #modal .card{background:#fff;border-radius:20px;width:min(720px,100%);max-height:100%;overflow:auto;padding:18px;box-shadow:0 20px 60px #0006}
@@ -187,12 +222,20 @@ td button{border:0;background:#e8f2ff;border-radius:10px;padding:6px 10px;font-w
   #dock button{min-width:44px;height:44px;font-size:19px;padding:0 10px}
   #dock .readout{height:44px}
   #viewport{padding:4px}
+  #toolbar{gap:5px;padding:4px 6px}
+  #toolbar span{font-size:12px;margin-left:2px}
+  #toolbar button{width:31px;height:31px;border-width:2px;font-size:16px}
+  #toolbar button.text{height:32px;padding:0 10px;font-size:13px}
+  #toolbar button.clear{height:34px;font-size:14px}
 }
 @media (max-height:520px){
   #topbar{padding-block:3px} #bottombar{padding-block:3px}
   .tool,#page-select{height:32px} .nav{height:34px} #page-status small{display:none}
   #dock{gap:4px;padding:4px}
   #dock button{height:38px;min-width:36px;padding:0 7px;font-size:18px} #dock .readout{height:38px;min-width:56px;font-size:20px} #dock .label{display:none}
-  #toolbar{padding-block:2px} #toolbar button{width:30px;height:30px}
+  /* short screens: one row that slides sideways, so the page keeps its height */
+  #toolbar{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto;padding-block:5px}
+  #toolbar>*{flex:none}
+  #toolbar button{width:30px;height:30px} #toolbar button.text,#toolbar button.clear{width:auto;height:30px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
